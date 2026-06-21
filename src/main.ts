@@ -17,8 +17,16 @@ async function bootstrap() {
   app.enableVersioning();
   app.use(helmet());
   app.use(cookieParser());
+  // CORS_ORIGIN is a comma-separated allowlist (e.g. the Vercel URL plus
+  // http://localhost:3000 for local testing against the deployed API). Each
+  // entry is matched exactly; the request's Origin must be one of them.
+  const corsOrigins = config
+    .getOrThrow<string>("CORS_ORIGIN")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
   app.enableCors({
-    origin: config.getOrThrow<string>("CORS_ORIGIN"),
+    origin: corsOrigins,
     credentials: true,
   });
   // Validation is handled per-route by ZodValidationPipe (schemas in src/shared),
