@@ -1,0 +1,400 @@
+// Nitrogan backend schema.
+//
+// Conventions:
+//  - Every tenant-scoped table carries `organizationId`. Postgres Row-Level
+//    Security (see prisma/migrations/*_rls) is the backstop; application code
+//    also scopes by org via PrismaService.forOrg().
+//  - `user <-> organization` is the many-to-many `Membership` join table
+//    (the agency hedge) — there is intentionally NO organizationId on User.
+//  - Phase 0 ships: Organization, User, Membership, Invitation.
+//    The remaining models are defined now so the contract + migrations are
+//    stable; their modules land in Phases 1–3.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Identity & tenancy ─────────────────────────────────
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  slug      String   @unique
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships    Membership[]
+  invitations    Invitation[]
+  icpSegments    IcpSegment[]
+  prospects      Prospect[]
+  campaigns      Campaign[]
+  sendingProfile SendingProfile?
+  suppressions   Suppression[]
+  integrations   Integration[]
+
+  @@map("organizations")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships   Membership[]
+  leadFeedback  LeadFeedback[]
+  assignedCampaigns Campaign[] @relation("CampaignAssignee")
+  approvals     Message[]      @relation("MessageApprover")
+
+  @@map("users")
+}
+
+enum Role {
+  Admin
+  Member
+}
+
+enum MembershipStatus {
+  active
+  invited
+  deactivated
+}
+
+model Membership {
+  id             String           @id @default(uuid()) @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  role           Role             @default(Member)
+  status         MembershipStatus @default(active)
+  createdAt      DateTime         @default(now())
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+  @@map("memberships")
+}
+
+model Invitation {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  email          String
+  role           Role     @default(Member)
+  token          String   @unique
+  expiresAt      DateTime @map("expires_at")
+  acceptedAt     DateTime? @map("accepted_at")
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("invitations")
+}
+
+// ── Discovery (ICP) ────────────────────────────────────
+
+model IcpSegment {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  industries     String[]
+  geographies    String[]
+  companySizeMin Int      @map("company_size_min")
+  companySizeMax Int      @map("company_size_max")
+  techIds        String[] @map("tech_ids")
+  intentTriggers Json     @map("intent_triggers") // Record<string, boolean>
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaigns    Campaign[]
+  prospects    Prospect[]
+
+  @@index([organizationId])
+  @@map("icp_segments")
+}
+
+// ── Prospects, signals, feedback ───────────────────────
+
+enum ProspectStatus {
+  new
+  saved
+  active
+  archive
+}
+
+enum IntentLabel {
+  High
+  Medium
+  Low
+}
+
+model Prospect {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  segmentId      String?        @map("segment_id") @db.Uuid
+  companyName    String         @map("company_name")
+  industry       String
+  employeeCount  Int            @map("employee_count")
+  employeeRange  String         @map("employee_range")
+  location       String
+  websiteUrl     String         @map("website_url")
+  description    String
+  intentScore    Int            @map("intent_score")
+  intentLabel    IntentLabel    @map("intent_label")
+  status         ProspectStatus @default(new)
+  // Stable external id from the data provider, for dedup on re-ingest.
+  externalId     String?        @map("external_id")
+  externalSource String?        @map("external_source")
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization      Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  segment           IcpSegment?         @relation(fields: [segmentId], references: [id], onDelete: SetNull)
+  signals           Signal[]
+  personas          Persona[]
+  firmographics     Firmographic[]
+  feedback          LeadFeedback[]
+  campaignProspects CampaignProspect[]
+  messages          Message[]
+
+  @@unique([organizationId, externalSource, externalId])
+  @@index([organizationId, status])
+  @@map("prospects")
+}
+
+enum SignalType {
+  expansion
+  executive
+  technographic
+  funding
+}
+
+model Signal {
+  id                String     @id @default(uuid()) @db.Uuid
+  prospectId        String     @map("prospect_id") @db.Uuid
+  type              SignalType
+  title             String
+  description       String
+  scoreContribution Int        @map("score_contribution")
+  outreachAngle     String     @map("outreach_angle")
+
+  prospect Prospect @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+
+  @@index([prospectId])
+  @@map("signals")
+}
+
+model Persona {
+  id         String  @id @default(uuid()) @db.Uuid
+  prospectId String  @map("prospect_id") @db.Uuid
+  name       String
+  role       String
+  avatarUrl  String? @map("avatar_url")
+
+  prospect Prospect @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+
+  @@index([prospectId])
+  @@map("personas")
+}
+
+model Firmographic {
+  id         String  @id @default(uuid()) @db.Uuid
+  prospectId String  @map("prospect_id") @db.Uuid
+  label      String
+  value      String
+  highlight  Boolean @default(false)
+
+  prospect Prospect @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+
+  @@index([prospectId])
+  @@map("firmographics")
+}
+
+enum FeedbackVerdict {
+  good
+  bad
+}
+
+// The moat table: rep verdict that calibrates intent scoring over time.
+model LeadFeedback {
+  id         String          @id @default(uuid()) @db.Uuid
+  prospectId String          @map("prospect_id") @db.Uuid
+  userId     String          @map("user_id") @db.Uuid
+  verdict    FeedbackVerdict
+  createdAt  DateTime        @default(now())
+
+  prospect Prospect @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([prospectId, userId])
+  @@index([prospectId])
+  @@map("lead_feedback")
+}
+
+// ── Campaigns, sequences, messages ─────────────────────
+
+enum CampaignStatus {
+  draft
+  active
+  paused
+}
+
+enum ApprovalMode {
+  manual
+  auto
+}
+
+enum SequenceChannel {
+  email
+  linkedin
+}
+
+model Campaign {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  segmentId      String?        @map("segment_id") @db.Uuid
+  assigneeId     String?        @map("assignee_id") @db.Uuid
+  botNumber      String         @map("bot_number")
+  name           String
+  status         CampaignStatus @default(draft)
+  approvalMode   ApprovalMode   @default(manual)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  segment           IcpSegment?        @relation(fields: [segmentId], references: [id], onDelete: SetNull)
+  assignee          User?              @relation("CampaignAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  sequenceSteps     SequenceStep[]
+  campaignProspects CampaignProspect[]
+  messages          Message[]
+
+  @@index([organizationId, status])
+  @@map("campaigns")
+}
+
+model SequenceStep {
+  id         String          @id @default(uuid()) @db.Uuid
+  campaignId String          @map("campaign_id") @db.Uuid
+  order      Int
+  channel    SequenceChannel
+  delayLabel String          @map("delay_label")
+  subject    String?
+  body       String
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, order])
+  @@index([campaignId])
+  @@map("sequence_steps")
+}
+
+// Persisted enrolled audience (closes the Discover->Act seam).
+model CampaignProspect {
+  id         String   @id @default(uuid()) @db.Uuid
+  campaignId String   @map("campaign_id") @db.Uuid
+  prospectId String   @map("prospect_id") @db.Uuid
+  enrolledAt DateTime @default(now()) @map("enrolled_at")
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  prospect Prospect @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, prospectId])
+  @@index([campaignId])
+  @@map("campaign_prospects")
+}
+
+// The approval queue and the sent log are the SAME table, separated by status.
+enum MessageStatus {
+  pending
+  approved
+  skipped
+  sent
+  bounced
+  replied
+}
+
+model Message {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  campaignId     String          @map("campaign_id") @db.Uuid
+  prospectId     String          @map("prospect_id") @db.Uuid
+  stepOrder      Int             @map("step_order")
+  channel        SequenceChannel
+  subject        String?
+  body           String
+  status         MessageStatus   @default(pending)
+  approvedById   String?         @map("approved_by_id") @db.Uuid
+  sentAt         DateTime?       @map("sent_at")
+  // Idempotency: a retried dispatch must never double-send.
+  idempotencyKey String          @unique @map("idempotency_key")
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  prospect   Prospect @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  approvedBy User?    @relation("MessageApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@unique([campaignId, prospectId, stepOrder])
+  @@index([organizationId, status])
+  @@map("messages")
+}
+
+// ── Settings / sending ─────────────────────────────────
+
+enum DomainStatus {
+  verified
+  unverified
+}
+
+model SendingProfile {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @unique @map("organization_id") @db.Uuid
+  mailbox        String
+  domainStatus   DomainStatus @default(unverified) @map("domain_status")
+  dailyCap       Int          @default(50) @map("daily_cap")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("sending_profiles")
+}
+
+model Suppression {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  email          String
+  reason         String // opt-out | bounce | manual
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, email])
+  @@index([organizationId])
+  @@map("suppression_list")
+}
+
+enum IntegrationStatus {
+  connected
+  not_connected
+}
+
+model Integration {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  provider       String // salesforce | hubspot | outreach
+  status         IntegrationStatus @default(not_connected)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, provider])
+  @@index([organizationId])
+  @@map("integrations")
+}

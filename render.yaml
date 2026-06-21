@@ -1,0 +1,41 @@
+# Render Blueprint — Nitrogan backend
+#
+# Manual releases: autoDeploy is false, so pushing to `main` NEVER deploys.
+# Release on demand via Render dashboard → "Manual Deploy → Deploy latest commit".
+#
+# Before the first deploy, fill the two `sync: false` vars in the Render dashboard:
+#   - CORS_ORIGIN  → your Vercel frontend URL (e.g. https://nitrogan-fe.vercel.app)
+#   - DATABASE_URL → your Neon/Supabase Postgres connection string (DIRECT, not pooled)
+#
+# Migrations are not run automatically here (Render free tier has no pre-deploy
+# step / shell). Run them yourself against the prod DB before/after a release:
+#   $env:DATABASE_URL="<prod-connection-string>"; npx prisma migrate deploy
+services:
+  - type: web
+    name: nitrogan-be
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    autoDeploy: false
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "8000"
+      - key: API_PREFIX
+        value: api
+      - key: CORS_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_TTL
+        value: "900"
+      - key: JWT_REFRESH_TTL
+        value: "2592000"
