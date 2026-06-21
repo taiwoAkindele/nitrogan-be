@@ -23,5 +23,7 @@ COPY --from=build /app/prisma ./prisma
 COPY package*.json ./
 
 EXPOSE 8000
+# Drop root: the official node image ships a non-root `node` user.
+USER node
 # The same image runs as web or worker; override CMD for the worker process.
 CMD ["node", "dist/main.js"]
