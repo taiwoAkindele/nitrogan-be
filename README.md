@@ -35,6 +35,33 @@ npm run start:dev               # http://localhost:8000/api
 > policies in `prisma/rls.sql` are bypassed. For local dev the default
 > `nitrogan` role works; in production use a dedicated non-superuser app role.
 
+## Running the database locally
+
+The database runs in Docker (see `docker-compose.yml`): Postgres on `:5432`,
+Redis on `:6379`. Data persists in the `pgdata` Docker volume across restarts, so
+you only do the schema/seed steps once.
+
+**First time** — follow the Quick start above (it creates the schema, applies RLS,
+and seeds data).
+
+**Every time after that** — bring the stack back up:
+
+```bash
+docker compose up -d        # start Postgres + Redis (data persists)
+npm run prisma:migrate      # only if the schema changed since last run
+npm run start:dev           # API on http://localhost:8000/api
+```
+
+Handy commands:
+
+```bash
+docker compose ps                              # are the containers up?
+curl http://localhost:8000/api/health/ready    # {"db":"up"} when reachable
+docker compose stop                            # stop containers, keep data
+docker compose down                            # remove containers, keep the pgdata volume
+docker compose down -v                         # ⚠ also delete the volume — wipes all DB data
+```
+
 ## Verify
 
 ```bash
@@ -43,6 +70,26 @@ curl -X POST http://localhost:8000/api/v1/auth/login \
   -H 'content-type: application/json' \
   -d '{"email":"admin@nitrogan.dev","password":"password123"}'
 ```
+
+## API responses
+
+Every response uses a consistent envelope (wrapped globally — handlers return raw
+payloads):
+
+```jsonc
+// success
+{ "success": true, "data": { /* payload */ }, "message": "Login successful", "meta": null }
+// error
+{ "success": false, "statusCode": 401, "message": "Invalid credentials", "path": "...", "timestamp": "..." }
+```
+
+- **`message`** is a short, human-readable description of the action, present on
+  **every** endpoint (set per-handler via `@ResponseMessage("…")`). The frontend
+  shows it as a toast **only for actions** (mutations: login, create, update,
+  delete…), never for plain reads. Phrase it as a completed action.
+- **`meta`** is reserved for pagination metadata on list endpoints.
+- The envelope shape is defined in one place per side (`ResponseInterceptor` here,
+  the axios client in `Doro-FE`), so changing it is a one-file refactor.
 
 ## API surface (Phase 0)
 
