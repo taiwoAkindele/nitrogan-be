@@ -10,6 +10,7 @@ import {
 import { AuthService } from "./auth.service";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
+import { ResponseMessage } from "../common/decorators/response-message.decorator";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe";
 import { AuthUser, AuthenticatedRequest } from "../common/types/request";
 import {
@@ -26,16 +27,19 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post("register")
+  @ResponseMessage("Account created")
   register(@Body(new ZodValidationPipe(RegisterSchema)) dto: RegisterDto) {
     return this.auth.register(dto);
   }
 
   @Post("login")
+  @ResponseMessage("Login successful")
   login(@Body(new ZodValidationPipe(LoginSchema)) dto: LoginDto) {
     return this.auth.login(dto);
   }
 
   @Post("refresh")
+  @ResponseMessage("Session refreshed")
   refresh(@Req() req: AuthenticatedRequest) {
     // Accept refresh token from cookie or Authorization header.
     const fromCookie = (req.cookies as Record<string, string> | undefined)?.[
@@ -48,6 +52,7 @@ export class AuthController {
   }
 
   @Post("invite/accept")
+  @ResponseMessage("Invitation accepted")
   acceptInvite(
     @Body(new ZodValidationPipe(AcceptInviteSchema)) dto: AcceptInviteDto,
   ) {
@@ -56,6 +61,7 @@ export class AuthController {
 
   @UseGuards(JwtAuthGuard)
   @Get("me")
+  @ResponseMessage("Current user loaded")
   me(@CurrentUser() user: AuthUser) {
     return user;
   }
