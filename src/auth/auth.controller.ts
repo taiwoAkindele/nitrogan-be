@@ -16,10 +16,16 @@ import { AuthUser, AuthenticatedRequest } from "../common/types/request";
 import {
   AcceptInviteDto,
   AcceptInviteSchema,
+  ChangePasswordDto,
+  ChangePasswordSchema,
+  ForgotPasswordDto,
+  ForgotPasswordSchema,
   LoginDto,
   LoginSchema,
   RegisterDto,
   RegisterSchema,
+  ResetPasswordDto,
+  ResetPasswordSchema,
 } from "../shared/auth.schema";
 
 @Controller({ path: "auth", version: "1" })
@@ -64,5 +70,31 @@ export class AuthController {
   @ResponseMessage("Current user loaded")
   me(@CurrentUser() user: AuthUser) {
     return user;
+  }
+
+  @Post("password/forgot")
+  @ResponseMessage("If that email exists, a reset link has been sent")
+  forgotPassword(
+    @Body(new ZodValidationPipe(ForgotPasswordSchema)) dto: ForgotPasswordDto,
+  ) {
+    return this.auth.forgotPassword(dto);
+  }
+
+  @Post("password/reset")
+  @ResponseMessage("Password reset successful")
+  resetPassword(
+    @Body(new ZodValidationPipe(ResetPasswordSchema)) dto: ResetPasswordDto,
+  ) {
+    return this.auth.resetPassword(dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post("password/change")
+  @ResponseMessage("Password updated")
+  changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(ChangePasswordSchema)) dto: ChangePasswordDto,
+  ) {
+    return this.auth.changePassword(user.id, dto);
   }
 }

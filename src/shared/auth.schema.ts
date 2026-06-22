@@ -27,6 +27,23 @@ export const AcceptInviteSchema = z.object({
 });
 export type AcceptInviteDto = z.infer<typeof AcceptInviteSchema>;
 
+export const ForgotPasswordSchema = z.object({
+  email: z.string().email(),
+});
+export type ForgotPasswordDto = z.infer<typeof ForgotPasswordSchema>;
+
+export const ResetPasswordSchema = z.object({
+  token: z.string().min(1),
+  password: z.string().min(8).max(128),
+});
+export type ResetPasswordDto = z.infer<typeof ResetPasswordSchema>;
+
+export const ChangePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(8).max(128),
+});
+export type ChangePasswordDto = z.infer<typeof ChangePasswordSchema>;
+
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
