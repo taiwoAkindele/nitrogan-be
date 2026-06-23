@@ -9,8 +9,10 @@ import {
 import { Response } from "express";
 import { AuthenticatedRequest } from "../types/request";
 
-// Consistent error envelope across the API.
+// Consistent error envelope across the API. Mirrors the success envelope
+// (ApiSuccess) — both carry a `success` discriminator.
 interface ErrorEnvelope {
+  success: false;
   statusCode: number;
   message: string;
   errors?: unknown;
@@ -50,6 +52,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     const envelope: ErrorEnvelope = {
+      success: false,
       statusCode: status,
       message,
       errors,
