@@ -24,3 +24,7 @@ npm-debug.log*
 .DS_Store
 .idea
 *.swp
+
+# Large datasets — never commit (ingested into the DB, then deleted)
+free_company_dataset.csv.zip
+*.csv.zip

@@ -44,8 +44,11 @@ DECLARE
     'messages',
     'sending_profiles',
     'suppression_list',
-    'integrations'
+    'integrations',
+    'discovery_runs'
   ];
+  -- NOTE: `companies` is global reference data (the ingested PDL pool), shared
+  -- across tenants — intentionally NOT under RLS.
 BEGIN
   FOREACH t IN ARRAY org_tables LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY;', t);

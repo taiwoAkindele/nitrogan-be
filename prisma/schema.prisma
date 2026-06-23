@@ -36,6 +36,7 @@ model Organization {
   sendingProfile SendingProfile?
   suppressions   Suppression[]
   integrations   Integration[]
+  discoveryRuns  DiscoveryRun[]
 
   @@map("organizations")
 }
@@ -133,9 +134,54 @@ model IcpSegment {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   campaigns    Campaign[]
   prospects    Prospect[]
+  discoveryRuns DiscoveryRun[]
 
   @@index([organizationId])
   @@map("icp_segments")
+}
+
+// Global firmographic pool ingested from the PDL free company dataset. NOT
+// tenant-scoped (shared reference data) — deliberately excluded from RLS.
+// A `Company` becomes a tenant `Prospect` when discovered into an org's inbox.
+model Company {
+  id          String   @id @default(uuid()) @db.Uuid
+  // Stable PDL id; the dedup key for re-ingest.
+  externalId  String   @unique @map("external_id")
+  name        String
+  website     String?
+  linkedinUrl String?  @map("linkedin_url")
+  industry    String?
+  // Raw PDL band (e.g. "51-200") plus parsed numeric bounds for range matching.
+  sizeBand    String?  @map("size_band")
+  employeeMin Int?     @map("employee_min")
+  employeeMax Int?     @map("employee_max")
+  country     String?
+  region      String?
+  locality    String?
+  foundedYear Int?     @map("founded_year")
+  createdAt   DateTime @default(now())
+
+  // Matching is by country + industry + size-range overlap.
+  @@index([country, industry])
+  @@index([industry])
+  @@index([employeeMin, employeeMax])
+  @@map("companies")
+}
+
+// Provenance for each "run discovery": which segment produced how many prospects.
+model DiscoveryRun {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  segmentId      String   @map("segment_id") @db.Uuid
+  matched        Int // total companies matching the ICP at run time
+  added          Int // new prospects actually created (after dedup)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  segment      IcpSegment   @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("discovery_runs")
 }
 
 // ── Prospects, signals, feedback ───────────────────────
