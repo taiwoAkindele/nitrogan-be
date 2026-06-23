@@ -8,6 +8,7 @@ import { HealthModule } from "./health/health.module";
 import { AuthModule } from "./auth/auth.module";
 import { OrgsModule } from "./orgs/orgs.module";
 import { MailModule } from "./mail/mail.module";
+import { DiscoveryModule } from "./discovery/discovery.module";
 import { RolesGuard } from "./common/guards/roles.guard";
 import { ResponseInterceptor } from "./common/interceptors/response.interceptor";
 
@@ -31,6 +32,7 @@ import { ResponseInterceptor } from "./common/interceptors/response.interceptor"
     HealthModule,
     AuthModule,
     OrgsModule,
+    DiscoveryModule,
   ],
   providers: [
     // RolesGuard is referenced per-controller via @UseGuards; registered here
